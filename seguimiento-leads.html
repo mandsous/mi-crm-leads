@@ -95,6 +95,18 @@
   .save-status{font-size:11.5px;font-weight:500;color:var(--ink-mute);transition:color .2s;}
   .save-status.saving{color:var(--amber);}
   .save-status.saved{color:var(--teal);}
+  /* Lucecita de la nube (tipo testigo del carro) */
+  .cloud-light{display:inline-flex;align-items:center;gap:6px;margin-left:8px;padding:3px 9px 3px 7px;border-radius:999px;
+    border:1px solid rgba(127,127,127,.3);background:transparent;cursor:pointer;font-size:11.5px;font-weight:500;line-height:1;color:var(--ink-mute);vertical-align:middle;}
+  .cloud-light .dot{width:9px;height:9px;border-radius:50%;background:#8a8f98;box-shadow:0 0 0 2px rgba(138,143,152,.18);}
+  .cloud-light.ok .dot{background:#22c55e;box-shadow:0 0 0 2px rgba(34,197,94,.2);}
+  .cloud-light.sync .dot{background:#f59e0b;box-shadow:0 0 0 2px rgba(245,158,11,.25);animation:cloudPulse 1s infinite;}
+  .cloud-light.error .dot{background:#ef4444;box-shadow:0 0 6px 2px rgba(239,68,68,.55);animation:cloudPulse 1.2s infinite;}
+  .cloud-light.error{color:#ef4444;border-color:rgba(239,68,68,.5);}
+  @keyframes cloudPulse{50%{opacity:.35;}}
+  .cloud-form label{display:block;font-size:12px;color:var(--ink-mute);margin:10px 0 4px;}
+  .cloud-form input{width:100%;}
+  .cloud-msg{font-size:12.5px;margin-top:10px;min-height:16px;}
 
   .banner{
     display:flex;align-items:center;gap:10px;background:var(--red-bg);border:1px solid var(--red-line);
@@ -367,13 +379,14 @@
   }
 </style>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
 <div class="wrap">
   <div class="top-row">
     <div>
       <p class="eyebrow">Meta Ads · CRM ligero</p>
-      <h1>Seguimiento de leads <span class="version-badge">v1.8</span> <span class="save-status" id="saveStatus"></span></h1>
+      <h1>Seguimiento de leads <span class="version-badge">v1.9</span> <span class="save-status" id="saveStatus"></span><button type="button" class="cloud-light" id="cloudLight" title="Nube: sin conectar"><span class="dot"></span><span id="cloudLightText">Nube</span></button></h1>
     </div>
     <button class="btn wipe-btn" id="wipeBtn" title="Borra todos los leads del CRM">Vaciar CRM</button>
   </div>
@@ -455,6 +468,36 @@
       <button class="btn small" id="dialogCancel">Cancelar</button>
       <button class="btn primary small" id="dialogOk">Aceptar</button>
     </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="cloudBackdrop" style="z-index:85;">
+  <div class="modal" style="max-width:420px;">
+    <div class="modal-head">
+      <div>
+        <p class="modal-title">☁ Nube (Supabase)</p>
+        <p class="modal-sub" id="cloudStatusText">Tu lista se guarda sola en la nube en cada cambio.</p>
+      </div>
+      <button class="close-btn" id="cloudClose">✕</button>
+    </div>
+    <div id="cloudLoggedOut" class="cloud-form">
+      <label for="cloudEmail">Correo</label>
+      <input type="email" id="cloudEmail" autocomplete="email" placeholder="tucorreo@ejemplo.com">
+      <label for="cloudPass">Contraseña</label>
+      <input type="password" id="cloudPass" autocomplete="current-password" placeholder="mínimo 6 caracteres">
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">
+        <button class="btn small" id="cloudSignup">Crear cuenta</button>
+        <button class="btn primary small" id="cloudLogin">Entrar</button>
+      </div>
+    </div>
+    <div id="cloudLoggedIn" style="display:none;">
+      <p class="modal-sub" id="cloudUser"></p>
+      <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;">
+        <button class="btn small" id="cloudRecheck">Revisar conexión</button>
+        <button class="btn small" id="cloudLogout">Cerrar sesión</button>
+      </div>
+    </div>
+    <div class="cloud-msg" id="cloudMsg"></div>
   </div>
 </div>
 
@@ -658,9 +701,10 @@ async function storageGet(key){
 }
 async function storageSet(key, value){
   try{
-    if(window.storage){ await window.storage.set(key, value, false); return; }
-  }catch(e){ /* seguimos con el respaldo */ }
-  try{ localStorage.setItem(key, value); }catch(e){ /* no se pudo guardar */ }
+    if(window.storage){ await window.storage.set(key, value, false); }
+    else localStorage.setItem(key, value);
+  }catch(e){ try{ localStorage.setItem(key, value); }catch(_){ /* no se pudo guardar */ } }
+  if(key === 'custom-estados' && typeof cloudSaveEstados === 'function') cloudSaveEstados();
 }
 
 async function loadLeads(){
@@ -671,6 +715,7 @@ async function loadLeads(){
   if(!Array.isArray(leads)) leads = [];
   leads = leads.filter(l => l && typeof l === 'object');
   leads.forEach(l => {
+    if(!l.id) l.id = uid();
     if(!Array.isArray(l.llamadas)) l.llamadas = [];
     if(!Array.isArray(l.tags)) l.tags = [];
   });
@@ -687,6 +732,7 @@ function scheduleSave(){
   saveTimer = setTimeout(async ()=>{
     await storageSet('leads-data', JSON.stringify(leads));
     if(statusEl){ statusEl.textContent = 'Guardado ✓'; statusEl.className = 'save-status saved'; }
+    cloudSyncLeads();
   }, 350);
 }
 
@@ -1533,6 +1579,264 @@ async function loadFromDrive(){
   }
 }
 
+/* ---------- Nube (Supabase): guardado automático en cada cambio ---------- */
+const SUPABASE_URL = 'https://ylpiolojgobjuukcwujz.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_Q6Z7j7Fqcw2PxeKPNTAidw_6l4GtI2b';
+let sb = null;
+let cloudUser = null;
+let cloudChannel = null;
+let cloudLastSynced = new Map();   // id -> JSON del lead tal como está en la nube
+let cloudSyncing = false;
+let cloudSyncAgain = false;
+let cloudRetryTimer = null;
+let cloudPendingRemote = false;
+let cloudState = 'off';
+let cloudStateDetail = '';
+
+function cloudSetLight(state, detail){
+  cloudState = state; cloudStateDetail = detail || '';
+  const el = document.getElementById('cloudLight');
+  const txt = document.getElementById('cloudLightText');
+  if(!el) return;
+  el.className = 'cloud-light ' + state;
+  const labels = { ok:'Nube', sync:'Guardando…', error:'Nube con falla', off:'Nube: entrar' };
+  txt.textContent = labels[state] || 'Nube';
+  el.title = detail || txt.textContent;
+  const st = document.getElementById('cloudStatusText');
+  if(st) st.textContent = detail || 'Tu lista se guarda sola en la nube en cada cambio.';
+}
+
+function cloudMarkDirty(on){ try{ on ? localStorage.setItem('cloud-dirty','1') : localStorage.removeItem('cloud-dirty'); }catch(e){} }
+function cloudIsDirty(){ try{ return localStorage.getItem('cloud-dirty') === '1'; }catch(e){ return false; } }
+
+/* Revisa si Supabase responde. Si el proyecto está pausado o caído, prende la luz roja. */
+async function cloudHealthCheck(){
+  try{
+    const ctrl = new AbortController();
+    const t = setTimeout(()=>ctrl.abort(), 10000);
+    const res = await fetch(`${SUPABASE_URL}/auth/v1/health`, { headers:{ apikey: SUPABASE_KEY }, signal: ctrl.signal });
+    clearTimeout(t);
+    if(!res.ok) throw new Error('código ' + res.status);
+    if(cloudState === 'error' && cloudUser){ cloudSetLight('ok', 'Conectado otra vez ✓'); cloudSyncLeads(); }
+    return true;
+  }catch(e){
+    const offline = navigator.onLine === false;
+    cloudSetLight('error', offline
+      ? 'Sin internet. Tus cambios se guardan en este navegador y se suben solos cuando vuelva la conexión.'
+      : 'Supabase no responde (' + (e.message || 'sin respuesta') + '). Puede estar PAUSADO por inactividad: entra a supabase.com, abre el proyecto "Seguros" y dale "Restore". Mientras tanto tus cambios se guardan en este navegador.');
+    return false;
+  }
+}
+
+function leadRow(l){ return { id: l.id, data: l, updated_at: new Date().toISOString() }; }
+
+/* Sube solo lo que cambió y borra lo que eliminaste. */
+async function cloudSyncLeads(){
+  if(!sb || !cloudUser) return;
+  if(cloudSyncing){ cloudSyncAgain = true; return; }
+  cloudSyncing = true; cloudSyncAgain = false;
+  clearTimeout(cloudRetryTimer);
+  try{
+    const current = new Map(leads.map(l => [l.id, JSON.stringify(l)]));
+    const changed = leads.filter(l => cloudLastSynced.get(l.id) !== current.get(l.id));
+    const removed = [...cloudLastSynced.keys()].filter(id => !current.has(id));
+    if(!changed.length && !removed.length){ cloudMarkDirty(false); if(cloudState !== 'error') cloudSetLight('ok', 'Todo guardado en la nube ✓'); return; }
+    cloudMarkDirty(true);
+    cloudSetLight('sync', 'Subiendo cambios a la nube…');
+    if(changed.length){
+      const { error } = await sb.from('crm_leads').upsert(changed.map(leadRow), { onConflict:'user_id,id' });
+      if(error) throw error;
+      changed.forEach(l => cloudLastSynced.set(l.id, current.get(l.id)));
+    }
+    if(removed.length){
+      const { error } = await sb.from('crm_leads').delete().in('id', removed);
+      if(error) throw error;
+      removed.forEach(id => cloudLastSynced.delete(id));
+    }
+    cloudMarkDirty(false);
+    cloudSetLight('ok', 'Todo guardado en la nube ✓ (' + new Date().toLocaleTimeString('es-US',{hour:'numeric',minute:'2-digit'}) + ')');
+  }catch(e){
+    console.error('[Nube] guardar', e);
+    cloudMarkDirty(true);
+    const alive = await cloudHealthCheck();
+    if(alive) cloudSetLight('error', 'No se pudo subir a la nube: ' + (e.message || e) + '. Se vuelve a intentar solo.');
+    cloudRetryTimer = setTimeout(cloudSyncLeads, 20000);
+  }finally{
+    cloudSyncing = false;
+    if(cloudSyncAgain) cloudSyncLeads();
+  }
+}
+
+async function cloudSaveEstados(){
+  if(!sb || !cloudUser) return;
+  const { error } = await sb.from('crm_config').upsert({ user_id: cloudUser.id, custom_estados: customEstados, updated_at: new Date().toISOString() });
+  if(error){ console.error('[Nube] estados', error); cloudHealthCheck(); }
+}
+
+/* Trae todo de la nube. La primera vez en esta computadora junta lo local con lo de la nube (no se pierde nada). */
+async function cloudPull(){
+  cloudSetLight('sync', 'Trayendo tu lista de la nube…');
+  const { data: rows, error } = await sb.from('crm_leads').select('id,data');
+  if(error) throw error;
+  const { data: cfg } = await sb.from('crm_config').select('custom_estados').maybeSingle();
+
+  const cloudLeads = rows.map(r => r.data);
+  cloudLastSynced = new Map(rows.map(r => [r.id, JSON.stringify(r.data)]));
+  const firstTime = (()=>{ try{ return localStorage.getItem('cloud-user') !== cloudUser.id; }catch(e){ return true; } })();
+
+  // Estados: junta los de la nube con los locales
+  const cloudEstados = (cfg && Array.isArray(cfg.custom_estados)) ? cfg.custom_estados : [];
+  let estadosChanged = false;
+  cloudEstados.forEach(ce => { if(ce && ce.key && !ESTADOS.some(e => e.key === ce.key)){ customEstados.push(ce); estadosChanged = true; } });
+  rebuildEstados();
+
+  if(firstTime){
+    const cloudIds = new Set(cloudLeads.map(l => l.id));
+    const soloLocal = leads.filter(l => !cloudIds.has(l.id));
+    leads = cloudLeads.concat(soloLocal);
+  }else if(cloudIsDirty()){
+    // Hubo cambios aquí sin subir (por ejemplo, sin internet): lo de esta computadora manda.
+  }else{
+    leads = cloudLeads;
+  }
+  leads.forEach(l => { if(!Array.isArray(l.llamadas)) l.llamadas = []; if(!Array.isArray(l.tags)) l.tags = []; });
+  ensureEstadosForLeads(leads);
+  try{ localStorage.setItem('cloud-user', cloudUser.id); }catch(e){}
+  if(estadosChanged || cloudEstados.length !== customEstados.length) storageSet('custom-estados', JSON.stringify(customEstados));
+  await storageSet('leads-data', JSON.stringify(leads));
+  render();
+  await cloudSyncLeads();
+}
+
+function cloudUserBusy(){
+  const a = document.activeElement;
+  return (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT')) ||
+         document.getElementById('modalBackdrop').classList.contains('open');
+}
+function cloudRenderRemote(){
+  if(cloudUserBusy()){ cloudPendingRemote = true; return; }
+  cloudPendingRemote = false;
+  render();
+}
+document.addEventListener('focusout', ()=>{ setTimeout(()=>{ if(cloudPendingRemote) cloudRenderRemote(); }, 300); });
+
+/* Cambios hechos en otra pantalla aparecen aquí al momento. */
+function cloudSubscribe(){
+  if(cloudChannel) sb.removeChannel(cloudChannel);
+  cloudChannel = sb.channel('crm-' + cloudUser.id)
+    .on('postgres_changes', { event:'*', schema:'public', table:'crm_leads', filter:`user_id=eq.${cloudUser.id}` }, (payload)=>{
+      if(payload.eventType === 'DELETE'){
+        const id = payload.old && payload.old.id;
+        if(!id || !cloudLastSynced.has(id)) return;
+        cloudLastSynced.delete(id);
+        leads = leads.filter(l => l.id !== id);
+      }else{
+        const row = payload.new; if(!row || !row.data) return;
+        const json = JSON.stringify(row.data);
+        if(cloudLastSynced.get(row.id) === json) return; // es mi propio cambio
+        cloudLastSynced.set(row.id, json);
+        const i = leads.findIndex(l => l.id === row.id);
+        const lead = Object.assign({ llamadas:[], tags:[] }, row.data);
+        if(i >= 0) leads[i] = lead; else leads.push(lead);
+        ensureEstadosForLeads([lead]);
+      }
+      storageSet('leads-data', JSON.stringify(leads));
+      cloudRenderRemote();
+    })
+    .on('postgres_changes', { event:'*', schema:'public', table:'crm_config', filter:`user_id=eq.${cloudUser.id}` }, (payload)=>{
+      const list = payload.new && payload.new.custom_estados;
+      if(!Array.isArray(list)) return;
+      let changed = false;
+      list.forEach(ce => { if(ce && ce.key && !ESTADOS.some(e => e.key === ce.key)){ customEstados.push(ce); changed = true; } });
+      if(changed){ rebuildEstados(); try{ localStorage.setItem('custom-estados', JSON.stringify(customEstados)); }catch(e){} cloudRenderRemote(); }
+    })
+    .subscribe();
+}
+
+async function cloudOnSignedIn(user){
+  cloudUser = user;
+  try{
+    await cloudPull();
+    cloudSubscribe();
+  }catch(e){
+    console.error('[Nube] cargar', e);
+    const alive = await cloudHealthCheck();
+    if(alive) cloudSetLight('error', 'No se pudo traer tu lista de la nube: ' + (e.message || e));
+  }
+  cloudRefreshPanel();
+}
+
+function cloudRefreshPanel(){
+  document.getElementById('cloudLoggedOut').style.display = cloudUser ? 'none' : 'block';
+  document.getElementById('cloudLoggedIn').style.display = cloudUser ? 'block' : 'none';
+  document.getElementById('cloudUser').textContent = cloudUser ? 'Conectado como ' + cloudUser.email + ' · ' + leads.length + ' leads' : '';
+}
+
+async function cloudInit(){
+  if(!window.supabase || !window.supabase.createClient){
+    cloudSetLight('error', 'No cargó la librería de Supabase (revisa tu internet y recarga la página). Tu lista sigue guardándose en este navegador.');
+    return;
+  }
+  sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth:{ persistSession:true, autoRefreshToken:true } });
+  if(!(await cloudHealthCheck())) { setInterval(cloudHealthCheck, 120000); return; }
+  const { data } = await sb.auth.getSession();
+  if(data && data.session){ await cloudOnSignedIn(data.session.user); }
+  else { cloudSetLight('off', 'Entra con tu cuenta para que la lista se guarde sola en la nube.'); }
+  setInterval(cloudHealthCheck, 120000);   // revisa cada 2 minutos
+  window.addEventListener('online', ()=>{ cloudHealthCheck(); cloudSyncLeads(); });
+  window.addEventListener('offline', ()=> cloudHealthCheck());
+}
+
+function cloudMsg(text, isError){
+  const el = document.getElementById('cloudMsg');
+  el.textContent = text || ''; el.style.color = isError ? '#ef4444' : 'var(--ink-mute)';
+}
+
+document.getElementById('cloudLight').addEventListener('click', ()=>{
+  cloudMsg(''); cloudRefreshPanel();
+  cloudSetLight(cloudState, cloudStateDetail);
+  document.getElementById('cloudBackdrop').classList.add('open');
+});
+document.getElementById('cloudClose').addEventListener('click', ()=> document.getElementById('cloudBackdrop').classList.remove('open'));
+document.getElementById('cloudLogin').addEventListener('click', async ()=>{
+  if(!sb){ cloudMsg('Supabase no está disponible ahora mismo.', true); return; }
+  const email = document.getElementById('cloudEmail').value.trim();
+  const password = document.getElementById('cloudPass').value;
+  if(!email || !password){ cloudMsg('Escribe tu correo y contraseña.', true); return; }
+  cloudMsg('Entrando…');
+  const { data, error } = await sb.auth.signInWithPassword({ email, password });
+  if(error){ cloudMsg(error.message.includes('Email not confirmed') ? 'Falta confirmar tu correo: abre el email de Supabase y dale al enlace.' : 'No se pudo entrar: ' + error.message, true); return; }
+  cloudMsg('');
+  document.getElementById('cloudBackdrop').classList.remove('open');
+  await cloudOnSignedIn(data.user);
+  showToast('Conectado a la nube ✓ Tu lista ya se guarda sola.');
+});
+document.getElementById('cloudSignup').addEventListener('click', async ()=>{
+  if(!sb){ cloudMsg('Supabase no está disponible ahora mismo.', true); return; }
+  const email = document.getElementById('cloudEmail').value.trim();
+  const password = document.getElementById('cloudPass').value;
+  if(!email || password.length < 6){ cloudMsg('Escribe tu correo y una contraseña de al menos 6 caracteres.', true); return; }
+  cloudMsg('Creando cuenta…');
+  const { data, error } = await sb.auth.signUp({ email, password, options:{ emailRedirectTo: location.href.split('#')[0] } });
+  if(error){ cloudMsg('No se pudo crear la cuenta: ' + error.message, true); return; }
+  if(data.session){ document.getElementById('cloudBackdrop').classList.remove('open'); await cloudOnSignedIn(data.user); showToast('Cuenta creada y conectada ✓'); }
+  else cloudMsg('Cuenta creada. Revisa tu correo y confirma el enlace de Supabase; después vuelve aquí y dale "Entrar".');
+});
+document.getElementById('cloudLogout').addEventListener('click', async ()=>{
+  const ok = await dialogConfirm('¿Cerrar sesión de la nube en esta computadora? Tu lista se queda guardada en la nube.', { title:'Cerrar sesión' });
+  if(!ok) return;
+  if(cloudChannel) sb.removeChannel(cloudChannel);
+  await sb.auth.signOut();
+  cloudUser = null; cloudLastSynced = new Map();
+  cloudSetLight('off', 'Sesión cerrada. Entra para volver a guardar en la nube.');
+  cloudRefreshPanel();
+});
+document.getElementById('cloudRecheck').addEventListener('click', async ()=>{
+  cloudMsg('Revisando…');
+  const ok = await cloudHealthCheck();
+  if(ok){ await cloudSyncLeads(); cloudMsg('Supabase responde bien ✓'); } else cloudMsg(cloudStateDetail, true);
+});
+
 document.getElementById('driveToggle').addEventListener('click', (e)=>{
   e.stopPropagation();
   document.getElementById('exportMenu').classList.remove('open');
@@ -1735,7 +2039,7 @@ setInterval(()=>{ if(!document.getElementById('modalBackdrop').classList.contain
 
 loadTheme();
 loadDriveClientId();
-loadCustomEstados().then(loadLeads);
+loadCustomEstados().then(loadLeads).then(cloudInit);
 </script>
 </body>
 </html>
