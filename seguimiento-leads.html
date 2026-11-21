@@ -510,6 +510,25 @@ async function loadCustomEstados(){
   rebuildEstados();
 }
 
+/* Si algún lead trae un estado que este navegador no conoce (por ejemplo, una partida
+   guardada desde otra computadora), lo creamos como estado personalizado en vez de romper la lista. */
+function ensureEstadosForLeads(list, labelsFromBackup){
+  let added = false;
+  (list || []).forEach(l => {
+    if(!l || !l.estado) return;
+    if(ESTADOS.some(e => e.key === l.estado)) return;
+    const fromBackup = (labelsFromBackup || []).find(e => e && e.key === l.estado);
+    const label = fromBackup && fromBackup.label
+      ? fromBackup.label
+      : String(l.estado).charAt(0).toUpperCase() + String(l.estado).slice(1);
+    customEstados.push({ key: l.estado, label, peso: (fromBackup && fromBackup.peso) || 45 });
+    rebuildEstados();
+    added = true;
+  });
+  if(added) storageSet('custom-estados', JSON.stringify(customEstados));
+  return added;
+}
+
 function slugify(str){
   return str.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'') || 'estado';
 }
@@ -557,6 +576,7 @@ function estadoColorVars(key){
   };
   if(fixed[key]) return fixed[key];
   const idx = customEstados.findIndex(e=>e.key===key);
+  if(idx < 0) return ESTADO_COLOR_CYCLE[5];
   return ESTADO_COLOR_CYCLE[idx % ESTADO_COLOR_CYCLE.length];
 }
 function estadoStyle(key){
@@ -648,10 +668,13 @@ async function loadLeads(){
     const raw = await storageGet('leads-data');
     leads = raw ? JSON.parse(raw) : [];
   }catch(e){ leads = []; }
+  if(!Array.isArray(leads)) leads = [];
+  leads = leads.filter(l => l && typeof l === 'object');
   leads.forEach(l => {
     if(!Array.isArray(l.llamadas)) l.llamadas = [];
     if(!Array.isArray(l.tags)) l.tags = [];
   });
+  ensureEstadosForLeads(leads);
   document.getElementById('loading').style.display = 'none';
   document.getElementById('tableWrap').style.display = 'block';
   render();
@@ -1346,6 +1369,7 @@ async function loadDriveClientId(){
   try{ driveClientId = await storageGet('drive-client-id'); }catch(e){ driveClientId = null; }
 }
 
+let driveTokenReject = null;
 function ensureDriveClient(){
   if(!driveClientId) return false;
   if(!driveTokenClient && window.google && google.accounts){
@@ -1353,6 +1377,8 @@ function ensureDriveClient(){
       client_id: driveClientId,
       scope: DRIVE_SCOPE,
       callback: '',
+      // Si cierras la ventana de Google o el navegador la bloquea, avisamos en vez de quedarnos colgados.
+      error_callback: (err)=>{ if(driveTokenReject){ driveTokenReject({ error: (err && err.type) || 'ventana cerrada' }); driveTokenReject = null; } },
     });
   }
   return !!driveTokenClient;
@@ -1360,8 +1386,11 @@ function ensureDriveClient(){
 
 function getDriveToken(){
   return new Promise((resolve, reject)=>{
-    if(!ensureDriveClient()){ reject(new Error('sin configurar')); return; }
+    if(!driveClientId){ reject(new Error('sin configurar')); return; }
+    if(!ensureDriveClient()){ reject(new Error('la librería de Google todavía no cargó; espera unos segundos y vuelve a intentar')); return; }
+    driveTokenReject = reject;
     driveTokenClient.callback = (resp)=>{
+      driveTokenReject = null;
       if(resp.error){ reject(resp); return; }
       driveAccessToken = resp.access_token;
       resolve(driveAccessToken);
@@ -1372,12 +1401,28 @@ function getDriveToken(){
 
 async function findDriveBackupFile(token){
   const q = encodeURIComponent(`name='${DRIVE_FILENAME}' and trashed=false`);
-  const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,modifiedTime)`, {
+  const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime desc&fields=files(id,name,modifiedTime)`, {
     headers: { Authorization: `Bearer ${token}` }
   });
-  if(!res.ok) throw new Error('no se pudo consultar Drive');
+  if(!res.ok) throw driveError('buscar el archivo en Drive', res.status);
   const data = await res.json();
-  return (data.files && data.files[0]) || null;
+  return (data.files && data.files[0]) || null; // el más reciente
+}
+
+/* Errores con detalle: así el aviso dice en qué paso falló y no solo "error". */
+function driveError(paso, status){
+  const e = new Error(paso);
+  e.paso = paso; e.status = status;
+  return e;
+}
+function driveErrorMessage(accion, e){
+  if(e && e.message === 'sin configurar') return `No se pudo ${accion}: falta configurar el Client ID de Google.`;
+  if(e && e.error) return `No se pudo ${accion}: Google no dio permiso (${e.error}). Vuelve a intentar y acepta el acceso a Drive.`;
+  if(e && e.status === 401) { driveAccessToken = null; return `No se pudo ${accion}: la sesión de Google venció. Dale otra vez y vuelve a iniciar sesión.`; }
+  if(e && e.status === 403) return `No se pudo ${accion}: Google negó el permiso a Drive (403). Vuelve a intentar y marca la casilla de acceso a Drive.`;
+  if(e && e.status === 404) return `No se pudo ${accion}: el archivo ya no existe en Drive (404).`;
+  if(e && e.paso) return `No se pudo ${accion} al ${e.paso}${e.status ? ' (código ' + e.status + ')' : ''}. Vuelve a intentar.`;
+  return `No se pudo ${accion}: ${(e && e.message) || 'error desconocido'}.`;
 }
 
 async function configureDrive(){
@@ -1398,12 +1443,14 @@ async function saveToDrive(){
     showToast('Conectando con Google Drive…');
     const token = await getDriveToken();
     const existing = await findDriveBackupFile(token);
-    const content = JSON.stringify(leads, null, 2);
-    const boundary = 'leadscrmboundary';
+    // La partida ahora guarda también tus estados personalizados, no solo los leads.
+    const partida = { version: 2, guardado: new Date().toISOString(), customEstados, leads };
+    const content = JSON.stringify(partida, null, 2);
+    const boundary = 'leadscrmboundary' + Date.now();
     const metadata = { name: DRIVE_FILENAME, mimeType: 'application/json' };
     const body =
       `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${existing ? '{}' : JSON.stringify(metadata)}\r\n` +
-      `--${boundary}\r\nContent-Type: application/json\r\n\r\n${content}\r\n--${boundary}--`;
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${content}\r\n--${boundary}--`;
     const url = existing
       ? `https://www.googleapis.com/upload/drive/v3/files/${existing.id}?uploadType=multipart`
       : `https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart`;
@@ -1412,42 +1459,77 @@ async function saveToDrive(){
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': `multipart/related; boundary=${boundary}` },
       body
     });
-    if(!res.ok) throw new Error('subida fallida');
-    showToast('Partida guardada en Google Drive ✓');
+    if(!res.ok) throw driveError('subir el archivo', res.status);
+    showToast(`Partida guardada en Google Drive ✓ (${leads.length} leads)`);
   }catch(e){
-    showToast('No se pudo guardar en Google Drive. Revisa la configuración o vuelve a intentar.');
+    console.error('[Drive] guardar', e);
+    showToast(driveErrorMessage('guardar en Google Drive', e));
   }
 }
 
 async function loadFromDrive(){
   if(!driveClientId){ await configureDrive(); if(!driveClientId) return; }
+  let file, incoming, backupEstados = [];
   try{
     showToast('Buscando tu partida en Google Drive…');
     const token = await getDriveToken();
-    const file = await findDriveBackupFile(token);
+    file = await findDriveBackupFile(token);
     if(!file){ showToast('Todavía no hay ninguna partida guardada en Drive. Usa "Guardar partida" primero.'); return; }
     const res = await fetch(`https://www.googleapis.com/drive/v3/files/${file.id}?alt=media`, {
       headers: { Authorization: `Bearer ${token}` }
     });
-    if(!res.ok) throw new Error('descarga fallida');
+    if(!res.ok) throw driveError('descargar el archivo', res.status);
     const text = await res.text();
-    let incoming;
-    try{ incoming = JSON.parse(text); }catch(e){ showToast('El archivo guardado en Drive no se pudo leer.'); return; }
-    if(!Array.isArray(incoming)){ showToast('El archivo de Drive no tiene el formato esperado.'); return; }
-    const ok = await dialogConfirm(
-      'Esto va a reemplazar todo lo que tienes ahora mismo por la última partida guardada en Google Drive. ¿Continuar?',
-      { title:'Cargar partida', confirmLabel:'Sí, cargar' }
-    );
-    if(!ok) return;
-    leads = incoming.map(obj => Object.assign({
-      id: uid(), nombre:'', telefono:'', campana:'', estado:'nuevo',
-      proximaLlamada:'', tags:[], llamadas:[], creado: new Date().toISOString()
-    }, obj || {}));
-    scheduleSave();
-    render();
-    showToast('Partida cargada desde Google Drive ✓');
+    let parsed;
+    try{ parsed = JSON.parse(text); }catch(e){ showToast('El archivo guardado en Drive no se pudo leer.'); return; }
+    // Acepta el formato viejo (solo la lista) y el nuevo (objeto con leads + estados).
+    if(Array.isArray(parsed)) incoming = parsed;
+    else if(parsed && Array.isArray(parsed.leads)){ incoming = parsed.leads; backupEstados = Array.isArray(parsed.customEstados) ? parsed.customEstados : []; }
+    else { showToast('El archivo de Drive no tiene el formato esperado.'); return; }
   }catch(e){
-    showToast('No se pudo cargar desde Google Drive. Revisa la configuración o vuelve a intentar.');
+    console.error('[Drive] cargar', e);
+    showToast(driveErrorMessage('cargar desde Google Drive', e));
+    return;
+  }
+
+  const fecha = file.modifiedTime ? new Date(file.modifiedTime).toLocaleString('es-US') : '';
+  const ok = await dialogConfirm(
+    `Encontré una partida con ${incoming.length} leads${fecha ? ' (guardada el ' + fecha + ')' : ''}. Esto va a reemplazar lo que tienes ahora mismo (${leads.length} leads). ¿Continuar?`,
+    { title:'Cargar partida', confirmLabel:'Sí, cargar' }
+  );
+  if(!ok) return;
+
+  const previous = leads;
+  const previousEstados = customEstados.slice();
+  try{
+    // Primero recuperamos los estados personalizados de la partida.
+    backupEstados.forEach(be => {
+      if(be && be.key && !ESTADOS.some(e => e.key === be.key)) customEstados.push({ key: be.key, label: be.label || be.key, peso: be.peso || 45 });
+    });
+    rebuildEstados();
+    const nuevos = incoming.filter(o => o && typeof o === 'object').map(obj => {
+      const l = Object.assign({
+        id: uid(), nombre:'', telefono:'', campana:'', estado:'nuevo',
+        proximaLlamada:'', tags:[], llamadas:[], creado: new Date().toISOString()
+      }, obj);
+      if(!Array.isArray(l.llamadas)) l.llamadas = [];
+      if(!Array.isArray(l.tags)) l.tags = [];
+      if(!l.estado) l.estado = 'nuevo';
+      return l;
+    });
+    ensureEstadosForLeads(nuevos, backupEstados);
+    storageSet('custom-estados', JSON.stringify(customEstados));
+    leads = nuevos;
+    render(); // si algo falla aquí, volvemos a lo que tenías y NO se guarda nada
+    scheduleSave();
+    showToast(`Partida cargada desde Google Drive ✓ (${leads.length} leads)`);
+  }catch(e){
+    console.error('[Drive] aplicar partida', e);
+    leads = previous;
+    customEstados = previousEstados;
+    rebuildEstados();
+    try{ render(); }catch(_){}
+    showToast('La partida se descargó pero no se pudo mostrar. No se tocó tu lista actual. Error: ' + (e && e.message));
   }
 }
 
