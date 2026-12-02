@@ -78,7 +78,7 @@
     color-scheme: dark;
   }
   body[data-theme="light"]{ color-scheme: light; }
-  .wrap{max-width:1240px;margin:0 auto;padding:28px 24px 60px;}
+  .wrap{max-width:1440px;margin:0 auto;padding:28px 24px 60px;}
 
   .eyebrow{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-mute);font-weight:600;margin:0 0 6px;}
   h1{font-size:26px;font-weight:650;margin:0 0 18px;letter-spacing:-.01em;display:flex;align-items:center;gap:10px;}
@@ -222,7 +222,7 @@
   tbody tr.stripe-cerrado td:first-child{box-shadow:inset 3px 0 0 var(--green);}
 
   .lead-cell{display:flex;align-items:center;gap:6px;}
-  .nombre-input{width:100%;border:none;background:transparent;font-size:14px;font-weight:600;color:var(--ink);padding:4px 2px;border-radius:6px;}
+  .nombre-input{width:100%;min-width:140px;border:none;background:transparent;font-size:14px;font-weight:600;color:var(--ink);padding:4px 2px;border-radius:6px;}
   .nombre-input:focus{background:var(--surface-2);outline:none;}
   .tel-input{width:100%;border:none;background:transparent;font-family:var(--mono);font-size:12.5px;color:var(--ink-soft);padding:4px 2px;border-radius:6px;}
   .tel-input:focus{background:var(--surface-2);outline:none;}
@@ -283,6 +283,13 @@
   .estado-nointeresado{background:var(--red-bg);color:var(--red);border-color:var(--red-line);}
   .estado-cerrado{background:var(--green-bg);color:var(--green);border-color:var(--green-line);}
 
+  .usa-cell{display:flex;flex-direction:column;gap:2px;}
+  .usa-select{font-size:12px;font-weight:650;border-radius:8px;padding:4px 6px;border:1px solid var(--line-strong);background:var(--surface-2);color:var(--ink);font-family:var(--sans);cursor:pointer;width:112px;max-width:112px;text-overflow:ellipsis;}
+  .usa-select.auto{font-style:italic;color:var(--ink-soft);border-style:dashed;}
+  .lead-time{font-family:var(--mono);font-size:10.5px;color:var(--ink-mute);max-width:112px;line-height:1.3;}
+  .lead-time.off{color:var(--amber);}
+  .filter-select{font-size:12.5px;border-radius:8px;padding:6px 8px;border:1px solid var(--line-strong);background:var(--surface-2);color:var(--ink);font-family:var(--sans);max-width:190px;}
+  .usa-chip{display:inline-block;font-size:10.5px;font-weight:650;border-radius:6px;padding:1px 6px;margin:2px 4px 0 0;background:var(--blue-bg);color:var(--blue);border:1px solid var(--blue-line);}
   .call-cell{display:flex;align-items:center;gap:7px;}
   .dot{width:8px;height:8px;border-radius:50%;flex:none;}
   .dot.overdue{background:var(--red);}
@@ -401,7 +408,7 @@
   <div class="top-row">
     <div>
       <p class="eyebrow">Meta Ads · CRM ligero</p>
-      <h1>Seguimiento de leads <span class="version-badge">v2.1</span> <span class="save-status" id="saveStatus"></span><button type="button" class="cloud-light" id="cloudLight" title="Nube: sin conectar"><span class="dot"></span><span id="cloudLightText">Nube</span></button></h1>
+      <h1>Seguimiento de leads <span class="version-badge">v2.2</span> <span class="save-status" id="saveStatus"></span><button type="button" class="cloud-light" id="cloudLight" title="Nube: sin conectar"><span class="dot"></span><span id="cloudLightText">Nube</span></button></h1>
     </div>
     <button class="btn wipe-btn" id="wipeBtn" title="Borra los leads de la pestaña que estás viendo">Vaciar pestaña</button>
   </div>
@@ -417,7 +424,9 @@
       <button data-view="tabla" class="active">Tabla</button>
       <button data-view="kanban">Tablero</button>
     </div>
-    <input type="search" id="search" class="search" name="buscar-lead-no-autocompletar" autocomplete="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore placeholder="Buscar por nombre o teléfono">
+    <input type="search" id="search" class="search" name="buscar-lead-no-autocompletar" autocomplete="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore placeholder="Buscar nombre, teléfono o etiqueta">
+    <select id="usaFilter" class="filter-select" title="Filtrar por estado de EE. UU. o zona horaria"></select>
+    <select id="tagFilter" class="filter-select" title="Filtrar por etiqueta (grupo de seguimiento)"></select>
     <div class="chips" id="chips"></div>
     <div class="spacer"></div>
     <button class="btn" id="statsToggle">Estadísticas</button>
@@ -454,8 +463,9 @@
             <th style="width:190px;">Lead</th>
             <th style="width:135px;">Teléfono</th>
             <th style="width:125px;">Campaña</th>
-            <th style="width:225px;">Etiquetas</th>
-            <th style="width:135px;">Estado</th>
+            <th style="width:110px;">Estado (EE. UU.)</th>
+            <th style="width:135px;">Etapa</th>
+            <th style="width:200px;">Etiquetas (grupos)</th>
             <th style="width:230px;">Próxima llamada</th>
             <th>Historial de llamadas</th>
             <th style="width:40px;"></th>
@@ -545,8 +555,13 @@
     </div>
 
     <div class="modal-field">
-      <label>Etiquetas (separadas por coma)</label>
-      <input type="text" autocomplete="off" id="modalTags" placeholder="urgente, presupuesto alto...">
+      <label>Estado (EE. UU.)</label>
+      <select id="modalUSA"></select>
+    </div>
+
+    <div class="modal-field">
+      <label>Etiquetas / grupos (separadas por coma)</label>
+      <input type="text" autocomplete="off" id="modalTags" placeholder="grupo A, oeste mañana...">
     </div>
 
     <div class="new-entry">
@@ -667,7 +682,7 @@ function slugify(str){
 }
 
 async function addCustomEstado(){
-  const label = await dialogPrompt('Nombre del nuevo estado (por ejemplo: "En negociación"):', {title:'Nuevo estado', confirmLabel:'Agregar'});
+  const label = await dialogPrompt('Nombre de la nueva etapa (por ejemplo: "Revivió"):', {title:'Nueva etapa', confirmLabel:'Agregar'});
   if(!label || !label.trim()) return;
   let key = slugify(label.trim());
   let i = 1;
@@ -681,7 +696,7 @@ async function addCustomEstado(){
 async function removeCustomEstado(key){
   const meta = ESTADOS.find(e=>e.key===key);
   if(!meta) return;
-  const ok = await dialogConfirm(`¿Eliminar el estado "${meta.label}"? Los leads que lo tengan pasarán a "Nuevo".`, {title:'Eliminar estado', danger:true, confirmLabel:'Eliminar'});
+  const ok = await dialogConfirm(`¿Eliminar la etapa "${meta.label}"? Los leads que la tengan pasarán a "Nuevo".`, {title:'Eliminar etapa', danger:true, confirmLabel:'Eliminar'});
   if(!ok) return;
   customEstados = customEstados.filter(e => e.key !== key);
   rebuildEstados();
@@ -720,6 +735,8 @@ function estadoStyle(key){
 let leads = [];
 let filterEstado = 'todos';
 let searchTerm = '';
+let filterUSA = 'todos';
+let filterTag = 'todas';
 let saveTimer = null;
 let activeLeadId = null;
 let currentView = 'tabla';
@@ -981,7 +998,7 @@ function renderStatsPanel(){
     <h3>Estadísticas</h3>
     <div class="stats-grid">
       <div>
-        <p class="stats-col-title">Leads por estado</p>
+        <p class="stats-col-title">Leads por etapa</p>
         ${porEstado.map(e => `
           <div class="bar-row">
             <span class="bar-label">${e.label}</span>
@@ -1014,9 +1031,9 @@ function renderChips(){
   let html = `<button class="chip ${filterEstado==='todos'?'active':''}" data-estado="todos">Todos (${leads.length})</button>`;
   ESTADOS.forEach(e=>{
     const isCustom = !BASE_ESTADO_KEYS.has(e.key);
-    html += `<button class="chip ${filterEstado===e.key?'active':''}" data-estado="${e.key}">${e.label} (${counts[e.key]})${isCustom ? ` <span data-remove-estado="${e.key}" title="Eliminar este estado" style="margin-left:4px;opacity:.6;">✕</span>` : ''}</button>`;
+    html += `<button class="chip ${filterEstado===e.key?'active':''}" data-estado="${e.key}">${e.label} (${counts[e.key]})${isCustom ? ` <span data-remove-estado="${e.key}" title="Eliminar esta etapa" style="margin-left:4px;opacity:.6;">✕</span>` : ''}</button>`;
   });
-  html += `<button class="chip" id="addEstadoChip" style="border-style:dashed;">+ Nuevo estado</button>`;
+  html += `<button class="chip" id="addEstadoChip" style="border-style:dashed;">+ Nueva etapa</button>`;
   document.getElementById('chips').innerHTML = html;
   document.querySelectorAll('.chip[data-estado]').forEach(btn=>{
     btn.addEventListener('click', (e)=>{
@@ -1034,9 +1051,18 @@ function renderChips(){
 function visibleLeads(){
   let list = tabLeads();
   if(filterEstado !== 'todos') list = list.filter(l => l.estado === filterEstado);
+  if(filterUSA !== 'todos'){
+    if(filterUSA.startsWith('zona:')){ const z = filterUSA.slice(5); list = list.filter(l => leadZone(l) === z); }
+    else if(filterUSA === 'sin') list = list.filter(l => !leadUSA(l));
+    else list = list.filter(l => leadUSA(l) === filterUSA);
+  }
+  if(filterTag !== 'todas'){
+    if(filterTag === 'sin') list = list.filter(l => !(l.tags||[]).length);
+    else list = list.filter(l => (l.tags||[]).some(t => t.toLowerCase() === filterTag));
+  }
   if(searchTerm.trim()){
     const t = searchTerm.trim().toLowerCase();
-    list = list.filter(l => (l.nombre||'').toLowerCase().includes(t) || (l.telefono||'').toLowerCase().includes(t));
+    list = list.filter(l => (l.nombre||'').toLowerCase().includes(t) || (l.telefono||'').toLowerCase().includes(t) || (l.tags||[]).some(x => x.toLowerCase().includes(t)));
   }
   list.sort((a,b)=>{
     if(!a.proximaLlamada && !b.proximaLlamada) return 0;
@@ -1045,6 +1071,138 @@ function visibleLeads(){
     return new Date(a.proximaLlamada) - new Date(b.proximaLlamada);
   });
   return list;
+}
+
+/* ---------- Estado de EE. UU. y zona horaria ----------
+   El estado se guarda en lead.estadoUSA. Si está vacío, se deduce del código de área
+   del teléfono (se muestra en cursiva como "sugerido") hasta que lo elijas a mano. */
+const US_STATES = {
+  AL:{n:'Alabama',tz:'America/Chicago'}, AK:{n:'Alaska',tz:'America/Anchorage'}, AZ:{n:'Arizona',tz:'America/Phoenix'},
+  AR:{n:'Arkansas',tz:'America/Chicago'}, CA:{n:'California',tz:'America/Los_Angeles'}, CO:{n:'Colorado',tz:'America/Denver'},
+  CT:{n:'Connecticut',tz:'America/New_York'}, DE:{n:'Delaware',tz:'America/New_York'}, DC:{n:'Washington D. C.',tz:'America/New_York'},
+  FL:{n:'Florida',tz:'America/New_York'}, GA:{n:'Georgia',tz:'America/New_York'}, HI:{n:'Hawái',tz:'Pacific/Honolulu'},
+  ID:{n:'Idaho',tz:'America/Boise'}, IL:{n:'Illinois',tz:'America/Chicago'}, IN:{n:'Indiana',tz:'America/Indiana/Indianapolis'},
+  IA:{n:'Iowa',tz:'America/Chicago'}, KS:{n:'Kansas',tz:'America/Chicago'}, KY:{n:'Kentucky',tz:'America/New_York'},
+  LA:{n:'Luisiana',tz:'America/Chicago'}, ME:{n:'Maine',tz:'America/New_York'}, MD:{n:'Maryland',tz:'America/New_York'},
+  MA:{n:'Massachusetts',tz:'America/New_York'}, MI:{n:'Míchigan',tz:'America/Detroit'}, MN:{n:'Minnesota',tz:'America/Chicago'},
+  MS:{n:'Misisipi',tz:'America/Chicago'}, MO:{n:'Misuri',tz:'America/Chicago'}, MT:{n:'Montana',tz:'America/Denver'},
+  NE:{n:'Nebraska',tz:'America/Chicago'}, NV:{n:'Nevada',tz:'America/Los_Angeles'}, NH:{n:'Nuevo Hampshire',tz:'America/New_York'},
+  NJ:{n:'Nueva Jersey',tz:'America/New_York'}, NM:{n:'Nuevo México',tz:'America/Denver'}, NY:{n:'Nueva York',tz:'America/New_York'},
+  NC:{n:'Carolina del Norte',tz:'America/New_York'}, ND:{n:'Dakota del Norte',tz:'America/Chicago'}, OH:{n:'Ohio',tz:'America/New_York'},
+  OK:{n:'Oklahoma',tz:'America/Chicago'}, OR:{n:'Oregón',tz:'America/Los_Angeles'}, PA:{n:'Pensilvania',tz:'America/New_York'},
+  RI:{n:'Rhode Island',tz:'America/New_York'}, SC:{n:'Carolina del Sur',tz:'America/New_York'}, SD:{n:'Dakota del Sur',tz:'America/Chicago'},
+  TN:{n:'Tennessee',tz:'America/Chicago'}, TX:{n:'Texas',tz:'America/Chicago'}, UT:{n:'Utah',tz:'America/Denver'},
+  VT:{n:'Vermont',tz:'America/New_York'}, VA:{n:'Virginia',tz:'America/New_York'}, WA:{n:'Washington',tz:'America/Los_Angeles'},
+  WV:{n:'Virginia Occidental',tz:'America/New_York'}, WI:{n:'Wisconsin',tz:'America/Chicago'}, WY:{n:'Wyoming',tz:'America/Denver'},
+  PR:{n:'Puerto Rico',tz:'America/Puerto_Rico'}
+};
+const AREA_CODES = {
+  AL:'205 251 256 334 659 938', AK:'907', AZ:'480 520 602 623 928', AR:'327 479 501 870',
+  CA:'209 213 279 310 323 341 350 369 408 415 424 442 510 530 559 562 619 626 628 650 657 661 669 707 714 747 760 805 818 820 831 840 858 909 916 925 949 951',
+  CO:'303 719 720 970 983', CT:'203 475 860 959', DE:'302', DC:'202 771',
+  FL:'239 305 321 324 352 386 407 448 561 645 656 689 727 728 754 772 786 813 850 863 904 941 954',
+  GA:'229 404 470 478 678 706 762 770 912 943', HI:'808', ID:'208 986',
+  IL:'217 224 309 312 331 447 464 618 630 708 730 773 779 815 847 861 872', IN:'219 260 317 463 574 765 812 930',
+  IA:'319 515 563 641 712', KS:'316 620 785 913', KY:'270 364 502 606 859', LA:'225 318 337 504 985', ME:'207',
+  MD:'227 240 301 410 443 667', MA:'339 351 413 508 617 774 781 857 978', MI:'231 248 269 313 517 586 616 679 734 810 906 947 989',
+  MN:'218 320 507 612 651 763 952', MS:'228 601 662 769', MO:'314 417 557 573 636 660 816 975', MT:'406', NE:'308 402 531',
+  NV:'702 725 775', NH:'603', NJ:'201 551 609 640 732 848 856 862 908 973', NM:'505 575',
+  NY:'212 315 329 332 347 363 516 518 585 607 624 631 646 680 716 718 838 845 914 917 929 934',
+  NC:'252 336 472 704 743 828 910 919 980 984', ND:'701', OH:'216 220 234 283 326 330 380 419 436 440 513 567 614 740 937',
+  OK:'405 539 572 580 918', OR:'458 503 541 971', PA:'215 223 267 272 412 445 484 570 582 610 717 724 814 835 878', RI:'401',
+  SC:'803 821 839 843 854 864', SD:'605', TN:'423 615 629 731 865 901 931',
+  TX:'210 214 254 281 325 346 361 409 430 432 469 512 682 713 726 737 806 817 830 832 903 915 936 940 945 956 972 979',
+  UT:'385 435 801', VT:'802', VA:'276 434 540 571 686 703 757 804 826 948', WA:'206 253 360 425 509 564', WV:'304 681',
+  WI:'262 274 414 534 608 715 920', WY:'307', PR:'787 939'
+};
+const AREA_TO_STATE = {};
+Object.entries(AREA_CODES).forEach(([st, codes]) => codes.split(' ').forEach(c => AREA_TO_STATE[c] = st));
+/* Códigos de área que caen en otra zona horaria que el resto de su estado */
+const AREA_TZ = { '850':'America/Chicago', '219':'America/Chicago', '270':'America/Chicago', '364':'America/Chicago',
+  '423':'America/New_York', '865':'America/New_York', '915':'America/Denver' };
+const ZONES = [
+  { key:'pacifico', label:'Zona Pacífico (oeste)', tz:['America/Los_Angeles','America/Anchorage','Pacific/Honolulu'] },
+  { key:'montana',  label:'Zona Montaña',          tz:['America/Denver','America/Phoenix','America/Boise'] },
+  { key:'central',  label:'Zona Central',          tz:['America/Chicago'] },
+  { key:'este',     label:'Zona Este',             tz:['America/New_York','America/Detroit','America/Indiana/Indianapolis','America/Puerto_Rico'] },
+];
+
+function areaCodeOf(tel){
+  let d = normalizePhone(tel);
+  if(d.length === 11 && d[0] === '1') d = d.slice(1);
+  return d.length === 10 ? d.slice(0,3) : '';
+}
+function detectUSA(tel){ return AREA_TO_STATE[areaCodeOf(tel)] || ''; }
+function leadUSA(l){ return (l.estadoUSA && US_STATES[l.estadoUSA]) ? l.estadoUSA : detectUSA(l.telefono); }
+function leadTZ(l){
+  const st = leadUSA(l); if(!st) return '';
+  if(!l.estadoUSA || l.estadoUSA === detectUSA(l.telefono)){ const ov = AREA_TZ[areaCodeOf(l.telefono)]; if(ov) return ov; }
+  return US_STATES[st].tz;
+}
+function leadZone(l){ const tz = leadTZ(l); const z = ZONES.find(z => z.tz.includes(tz)); return z ? z.key : ''; }
+function leadLocalHour(l){
+  const tz = leadTZ(l); if(!tz) return null;
+  try{ return Number(new Intl.DateTimeFormat('en-US',{timeZone:tz,hour:'numeric',hour12:false}).format(new Date())) % 24; }catch(e){ return null; }
+}
+function leadLocalTime(l){
+  const tz = leadTZ(l); if(!tz) return '';
+  try{ return new Date().toLocaleTimeString('es-US',{timeZone:tz,hour:'numeric',minute:'2-digit'}); }catch(e){ return ''; }
+}
+function parseUSA(str){
+  if(!str) return '';
+  const t = str.trim();
+  if(US_STATES[t.toUpperCase()]) return t.toUpperCase();
+  const norm = x => x.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z]/g,'');
+  const found = Object.entries(US_STATES).find(([k,v]) => norm(v.n) === norm(t));
+  return found ? found[0] : '';
+}
+function usaOptions(l){
+  const saved = (l.estadoUSA && US_STATES[l.estadoUSA]) ? l.estadoUSA : '';
+  const auto = saved ? '' : detectUSA(l.telefono);
+  const first = auto ? `<option value="" selected>${auto} (sugerido)</option>` : `<option value="" ${saved?'':'selected'}>—</option>`;
+  return first + Object.keys(US_STATES).sort().map(k => `<option value="${k}" ${k===saved?'selected':''}>${k} · ${US_STATES[k].n}</option>`).join('');
+}
+function usaCellHtml(l){
+  const saved = (l.estadoUSA && US_STATES[l.estadoUSA]);
+  const st = leadUSA(l);
+  const h = leadLocalHour(l);
+  const off = h !== null && (h < 9 || h >= 21);
+  const time = st ? `<span class="lead-time ${off?'off':''}" title="${off?'Fuera de horario: no escribir antes de las 9 am ni muy tarde':'Hora local del lead'}">${leadLocalTime(l)} allá${off?' · fuera de horario':''}</span>` : '';
+  return `<div class="usa-cell"><select class="usa-select ${saved?'':'auto'}" data-usa="1" title="${saved?'Estado elegido a mano':(st?'Sugerido por el código de área del teléfono':'Sin estado')}">${usaOptions(l)}</select>${time}</div>`;
+}
+function bindUsaSelects(scope){
+  scope.querySelectorAll('select[data-usa]').forEach(sel => {
+    if(sel.dataset.bound) return; sel.dataset.bound = '1';
+    sel.addEventListener('change', ()=>{
+      const tr = sel.closest('tr[data-id]'); if(!tr) return;
+      updateLead(tr.dataset.id, 'estadoUSA', sel.value);
+      render();
+    });
+  });
+}
+function renderFilters(){
+  const list = tabLeads();
+  const usaSel = document.getElementById('usaFilter');
+  const tagSel = document.getElementById('tagFilter');
+  const stCounts = {}, zCounts = {}; let sinSt = 0;
+  list.forEach(l => { const st = leadUSA(l); if(st){ stCounts[st] = (stCounts[st]||0)+1; const z = leadZone(l); zCounts[z] = (zCounts[z]||0)+1; } else sinSt++; });
+  let h = `<option value="todos">Todos los estados (${list.length})</option><optgroup label="Zonas horarias">`;
+  ZONES.forEach(z => { h += `<option value="zona:${z.key}">${z.label} (${zCounts[z.key]||0})</option>`; });
+  h += `</optgroup><optgroup label="Estados">`;
+  Object.keys(stCounts).sort().forEach(k => { h += `<option value="${k}">${k} · ${US_STATES[k].n} (${stCounts[k]})</option>`; });
+  h += `<option value="sin">Sin estado (${sinSt})</option></optgroup>`;
+  usaSel.innerHTML = h;
+  usaSel.value = filterUSA;
+  if(usaSel.value !== filterUSA){ filterUSA = 'todos'; usaSel.value = 'todos'; }
+
+  const tagCounts = {}; let sinTag = 0;
+  list.forEach(l => { const ts = (l.tags||[]); if(!ts.length) sinTag++; ts.forEach(t => { const k = t.toLowerCase(); if(!tagCounts[k]) tagCounts[k] = {label:t, n:0}; tagCounts[k].n++; }); });
+  let t = `<option value="todas">Todas las etiquetas</option>`;
+  Object.keys(tagCounts).sort().forEach(k => { t += `<option value="${escapeHtml(k)}">${escapeHtml(tagCounts[k].label)} (${tagCounts[k].n})</option>`; });
+  t += `<option value="sin">Sin etiqueta (${sinTag})</option>`;
+  tagSel.innerHTML = t;
+  tagSel.value = filterTag;
+  if(tagSel.value !== filterTag){ filterTag = 'todas'; tagSel.value = 'todas'; }
 }
 
 function estadoOptions(current){
@@ -1083,8 +1241,9 @@ function renderRows(){
         ${isDup ? '<span class="dup-flag">⚠ duplicado</span>' : ''}
       </td>
       <td><input autocomplete="off" class="camp-input" data-field="campana" placeholder="Campaña / anuncio" value="${escapeHtml(l.campana)}"></td>
-      <td><input autocomplete="off" class="tags-input" data-field="tags" placeholder="urgente, vip..." value="${escapeHtml((l.tags||[]).join(', '))}"></td>
+      <td>${usaCellHtml(l)}</td>
       <td><select class="estado-select" style="${estadoStyle(l.estado)}" data-field="estado">${estadoOptions(l.estado)}</select></td>
+      <td><input autocomplete="off" class="tags-input" data-field="tags" placeholder="grupo A, oeste mañana..." value="${escapeHtml((l.tags||[]).join(', '))}"></td>
       <td>
         <div class="call-cell">
           <span class="dot ${status}" title="${status==='overdue'?'Vencida':status==='today'?'Hoy':status==='future'?'Programada':'Sin fecha'}"></span>
@@ -1100,7 +1259,8 @@ function renderRows(){
 
   tbody.querySelectorAll('tr').forEach(tr=>{
     const id = tr.dataset.id;
-    tr.querySelectorAll('[data-field]').forEach(input=>{
+    bindUsaSelects(tr);
+    tr.querySelectorAll('[data-field]:not(.usa-select)').forEach(input=>{
       const field = input.dataset.field;
       const isText = !(input.tagName==='SELECT' || input.type==='datetime-local');
       const evt = isText ? 'input' : 'change';
@@ -1108,7 +1268,14 @@ function renderRows(){
         let val = input.value;
         if(field === 'proximaLlamada' && val) val = new Date(val).toISOString();
         if(field === 'tags') val = val.split(',').map(s=>s.trim()).filter(Boolean);
+        if(field === 'estadoUSA'){ updateLead(id, field, val); render(); return; }
         updateLead(id, field, val);
+        if(field === 'telefono'){
+          const cell = tr.querySelector('.usa-cell');
+          const lead = leads.find(x => x.id === id);
+          if(cell && lead) cell.outerHTML = usaCellHtml(lead);
+          bindUsaSelects(tr);
+        }
         if(field === 'estado'){
           input.setAttribute('style', estadoStyle(val));
           tr.querySelector('td').style.borderLeft = `3px solid var(${estadoColorVars(val)[1]})`;
@@ -1173,7 +1340,7 @@ function renderKanban(){
                 <a class="icon-btn wa ${l.telefono?'':'disabled'}" href="https://wa.me/${normalizePhone(l.telefono)}" target="_blank" rel="noopener" title="Abrir en WhatsApp" onclick="event.stopPropagation()">${iconWhatsapp}</a>
               </div>
             </div>
-            ${(l.tags||[]).map(t=>`<span class="tag-chip">${escapeHtml(t)}</span>`).join('')}
+            ${leadUSA(l) ? `<span class="usa-chip" title="${escapeHtml(US_STATES[leadUSA(l)].n)}">${leadUSA(l)} · ${leadLocalTime(l)}</span>` : ''}${(l.tags||[]).map(t=>`<span class="tag-chip">${escapeHtml(t)}</span>`).join('')}
             <div class="kcard-call"><span class="dot ${status}"></span>${l.proximaLlamada ? formatDisplay(l.proximaLlamada) : 'Sin llamada agendada'}</div>
           </div>`;
         }).join('')}
@@ -1218,6 +1385,7 @@ function openModal(id){
   if(!lead) return;
   document.getElementById('modalName').textContent = lead.nombre ? lead.nombre : 'Lead sin nombre';
   document.getElementById('modalTags').value = (lead.tags||[]).join(', ');
+  document.getElementById('modalUSA').innerHTML = usaOptions(lead);
   document.getElementById('modalTab').innerHTML = TABS.map(t => `<option value="${t.key}" ${t.key===leadTab(lead)?'selected':''}>${escapeHtml(t.label)}</option>`).join('');
   const now = new Date();
   document.getElementById('newEntryDate').value = toLocalInputValue(now.toISOString());
@@ -1423,12 +1591,12 @@ function csvEscape(val){
 }
 
 function exportCSV(){
-  const rows = [['Nombre','Teléfono','Campaña','Etiquetas','Estado','Próxima llamada','Llamadas registradas','Última nota']];
+  const rows = [['Nombre','Teléfono','Campaña','Estado (EE. UU.)','Etapa','Etiquetas','Próxima llamada','Llamadas registradas','Última nota']];
   visibleLeads().forEach(l=>{
     const sorted = (l.llamadas||[]).slice().sort((a,b)=> new Date(b.fecha)-new Date(a.fecha));
     const last = sorted[0] ? `${formatDisplay(sorted[0].fecha)} - ${sorted[0].nota||''}` : '';
     rows.push([
-      l.nombre||'', l.telefono||'', l.campana||'', (l.tags||[]).join('; '), estadoLabel(l.estado),
+      l.nombre||'', l.telefono||'', l.campana||'', leadUSA(l), estadoLabel(l.estado), (l.tags||[]).join('; '),
       l.proximaLlamada ? formatDisplay(l.proximaLlamada) : '', String((l.llamadas||[]).length), last
     ]);
   });
@@ -1450,8 +1618,9 @@ function exportPDF(){
       <td>${escapeHtml(l.nombre)||'—'}</td>
       <td>${escapeHtml(l.telefono)||'—'}</td>
       <td>${escapeHtml(l.campana)||'—'}</td>
-      <td>${escapeHtml((l.tags||[]).join(', '))||'—'}</td>
+      <td>${leadUSA(l)||'—'}</td>
       <td>${estadoLabel(l.estado)}</td>
+      <td>${escapeHtml((l.tags||[]).join(', '))||'—'}</td>
       <td>${l.proximaLlamada ? formatDisplay(l.proximaLlamada) : '—'}</td>
       <td>${(l.llamadas||[]).length}</td>
       <td>${escapeHtml(last)}</td>
@@ -1461,7 +1630,7 @@ function exportPDF(){
     <h2>Seguimiento de leads · Meta Ads</h2>
     <div class="meta">Exportado el ${formatDisplay(new Date().toISOString())} · ${list.length} lead${list.length===1?'':'s'}</div>
     <table>
-      <thead><tr><th>Nombre</th><th>Teléfono</th><th>Campaña</th><th>Etiquetas</th><th>Estado</th><th>Próxima llamada</th><th>Llamadas</th><th>Última nota</th></tr></thead>
+      <thead><tr><th>Nombre</th><th>Teléfono</th><th>Campaña</th><th>Estado (EE. UU.)</th><th>Etapa</th><th>Etiquetas</th><th>Próxima llamada</th><th>Llamadas</th><th>Última nota</th></tr></thead>
       <tbody>${rowsHtml}</tbody>
     </table>`;
   window.print();
@@ -2133,7 +2302,8 @@ document.getElementById('importInput').addEventListener('change', (e)=>{
       telefono: matchHeader(headers, ['teléfono','telefono','phone','tel']),
       campana: matchHeader(headers, ['campaña','campana','campaign','fuente']),
       tags: matchHeader(headers, ['etiquetas','tags']),
-      estado: matchHeader(headers, ['estado','status']),
+      estado: matchHeader(headers, ['etapa','estado de contacto','status','estado']),
+      estadoUSA: matchHeader(headers, ['estado (ee. uu.)','estado ee. uu.','estado ee.uu.','estado usa','state','us state']),
       proximaLlamada: matchHeader(headers, ['próxima llamada','proxima llamada','next call']),
       ultimaNota: matchHeader(headers, ['última nota','ultima nota','last note']),
     };
@@ -2159,6 +2329,7 @@ document.getElementById('importInput').addEventListener('change', (e)=>{
         campana: idx.campana>=0 ? (r[idx.campana]||'').trim() : '',
         tags: idx.tags>=0 ? (r[idx.tags]||'').split(';').map(s=>s.trim()).filter(Boolean) : [],
         estado: idx.estado>=0 ? matchEstado(r[idx.estado]) : 'nuevo',
+        estadoUSA: idx.estadoUSA>=0 ? parseUSA(r[idx.estadoUSA]) : '',
         proximaLlamada: idx.proximaLlamada>=0 ? parseImportedDate(r[idx.proximaLlamada]) : '',
         llamadas,
       });
@@ -2200,6 +2371,7 @@ function render(){
   renderStats();
   renderStatsPanel();
   renderChips();
+  renderFilters();
   updateBanner();
   if(currentView === 'tabla') renderRows(); else renderKanban();
 }
@@ -2219,6 +2391,15 @@ document.getElementById('statsToggle').addEventListener('click', ()=>{
 });
 
 document.getElementById('search').addEventListener('input', (e)=>{ searchTerm = e.target.value; render(); });
+document.getElementById('usaFilter').addEventListener('change', (e)=>{ filterUSA = e.target.value; render(); });
+document.getElementById('tagFilter').addEventListener('change', (e)=>{ filterTag = e.target.value; render(); });
+document.getElementById('modalUSA').addEventListener('change', (e)=>{
+  const lead = leads.find(l=>l.id===activeLeadId);
+  if(!lead) return;
+  lead.estadoUSA = e.target.value;
+  scheduleSave();
+  render();
+});
 document.getElementById('addTop').addEventListener('click', ()=>{
   const lead = addLead(true);
   scheduleSave();
