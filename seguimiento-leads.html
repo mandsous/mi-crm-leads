@@ -293,6 +293,13 @@
   .lead-time.off{color:var(--amber);}
   .filter-select{font-size:12.5px;border-radius:8px;padding:6px 8px;border:1px solid var(--line-strong);background:var(--surface-2);color:var(--ink);font-family:var(--sans);max-width:190px;}
   .usa-chip{display:inline-block;font-size:10.5px;font-weight:650;border-radius:6px;padding:1px 6px;margin:2px 4px 0 0;background:var(--blue-bg);color:var(--blue);border:1px solid var(--blue-line);}
+  .toque-cell{display:flex;flex-direction:column;gap:3px;}
+  .toque-row{display:flex;align-items:center;gap:4px;}
+  .toque-num{font-family:var(--mono);font-size:13px;font-weight:700;color:var(--ink);min-width:38px;}
+  .toque-num.fin{color:var(--red);}
+  .toque-btn{border:1px solid var(--line-strong);background:var(--surface-2);color:var(--ink);border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;padding:2px 7px;}
+  .toque-btn:hover{border-color:var(--accent);color:var(--accent);}
+  .toque-last{font-size:10.5px;color:var(--ink-mute);white-space:nowrap;}
   .call-cell{display:flex;align-items:center;gap:7px;}
   .dot{width:8px;height:8px;border-radius:50%;flex:none;}
   .dot.overdue{background:var(--red);}
@@ -411,7 +418,7 @@
   <div class="top-row">
     <div>
       <p class="eyebrow">Meta Ads · CRM ligero</p>
-      <h1>Seguimiento de leads <span class="version-badge">v2.4</span> <span class="save-status" id="saveStatus"></span><button type="button" class="cloud-light" id="cloudLight" title="Nube: sin conectar"><span class="dot"></span><span id="cloudLightText">Nube</span></button></h1>
+      <h1>Seguimiento de leads <span class="version-badge">v2.5</span> <span class="save-status" id="saveStatus"></span><button type="button" class="cloud-light" id="cloudLight" title="Nube: sin conectar"><span class="dot"></span><span id="cloudLightText">Nube</span></button></h1>
     </div>
     <button class="btn wipe-btn" id="wipeBtn" title="Borra los leads de la pestaña que estás viendo">Vaciar pestaña</button>
   </div>
@@ -469,6 +476,7 @@
             <th style="width:110px;">Estado (EE. UU.)</th>
             <th style="width:135px;">Etapa</th>
             <th style="width:150px;">Etiquetas (grupos)</th>
+            <th style="width:100px;">Toques</th>
             <th style="width:200px;">Próxima llamada</th>
             <th>Historial de llamadas</th>
             <th style="width:40px;"></th>
@@ -1263,6 +1271,91 @@ function migrateTagStates(){
   return moved;
 }
 
+/* ---------- Toques de seguimiento (roadmap: 17 toques en 23 días) ----------
+   lead.toques = cuántos toques lleva, lead.ultimoToque = fecha del último,
+   lead.inicioSeguimiento = día 1 (AAAA-MM-DD en la hora del lead).
+   Las horas van en ciclo: mañana 10/11/12, tarde 6/4/5, en la hora local del lead,
+   y nunca después de las 8:30 pm de Florida. */
+const TOQUES_MAX = 17;
+const RUTA_TOQUES = [ // [día, hora local del lead]
+  [1,10],[1,18],[2,11],[2,16],[3,17],[4,12],[5,18],[6,10],[7,16],
+  [9,11],[11,17],[13,12],[15,18],[17,10],[19,16],[21,11],[23,17]
+];
+function tzOffsetMs(utcMs, tz){
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:tz,hour12:false,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}).formatToParts(new Date(utcMs)).map(p=>[p.type,p.value]));
+  const asUtc = Date.UTC(+parts.year, +parts.month-1, +parts.day, (+parts.hour)%24, +parts.minute, +parts.second);
+  return asUtc - utcMs;
+}
+function zonedToUtc(y, m, d, h, min, tz){
+  const guess = Date.UTC(y, m-1, d, h, min||0);
+  let t = guess - tzOffsetMs(guess, tz);
+  t = guess - tzOffsetMs(t, tz);
+  return t;
+}
+function ymdInTz(date, tz){
+  return new Intl.DateTimeFormat('en-CA',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit'}).format(date);
+}
+function fechaDelToque(lead, n){ // n = número de toque (1..17)
+  if(!lead.inicioSeguimiento || n < 1 || n > TOQUES_MAX) return '';
+  const tz = leadTZ(lead) || 'America/New_York';
+  const [y,m,d] = lead.inicioSeguimiento.split('-').map(Number);
+  const [dia, hora] = RUTA_TOQUES[n-1];
+  const base = new Date(Date.UTC(y, m-1, d + dia - 1));
+  let t = zonedToUtc(base.getUTCFullYear(), base.getUTCMonth()+1, base.getUTCDate(), hora, 0, tz);
+  // nunca después de las 8:30 pm de Florida
+  const fl = 'America/New_York';
+  for(let i=0;i<4;i++){
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:fl,hour12:false,hour:'2-digit',minute:'2-digit'}).formatToParts(new Date(t)).map(x=>[x.type,x.value]));
+    const mins = ((+p.hour)%24)*60 + (+p.minute);
+    if(mins <= 20*60+30 && mins >= 9*60) break;
+    if(mins > 20*60+30) t -= 3600000; else break;
+  }
+  return new Date(t).toISOString();
+}
+async function marcarToque(id, delta){
+  const lead = leads.find(l => l.id === id);
+  if(!lead) return;
+  const actual = Number(lead.toques) || 0;
+  if(delta > 0){
+    if(actual >= TOQUES_MAX){ showToast('Ya lleva los 17 toques. Si no contestó, pásalo a No interesado.'); return; }
+    const tz = leadTZ(lead) || 'America/New_York';
+    if(!actual || !lead.inicioSeguimiento) lead.inicioSeguimiento = ymdInTz(new Date(), tz);
+    lead.toques = actual + 1;
+    lead.ultimoToque = new Date().toISOString();
+    if(!Array.isArray(lead.llamadas)) lead.llamadas = [];
+    lead.llamadas.push({ id: uid(), fecha: lead.ultimoToque, nota: `Toque ${lead.toques} de ${TOQUES_MAX}` });
+    lead.proximaLlamada = lead.toques < TOQUES_MAX ? fechaDelToque(lead, lead.toques + 1) : '';
+    showToast(lead.toques < TOQUES_MAX ? `Toque ${lead.toques} anotado. El siguiente quedó en la próxima llamada.` : `Toque 17 anotado. Si no contesta, pásalo a No interesado.`);
+  }else{
+    if(!actual) return;
+    const ok = await dialogConfirm(`¿Quitar el último toque? Quedará en ${actual-1} de ${TOQUES_MAX}.`, {title:'Quitar toque', confirmLabel:'Quitar'});
+    if(!ok) return;
+    lead.toques = actual - 1;
+    const idx = (lead.llamadas||[]).map(e=>e.nota).lastIndexOf(`Toque ${actual} de ${TOQUES_MAX}`);
+    if(idx >= 0) lead.llamadas.splice(idx, 1);
+    const prev = (lead.llamadas||[]).filter(e => /^Toque \d+ de /.test(e.nota||'')).sort((a,b)=> new Date(b.fecha)-new Date(a.fecha))[0];
+    lead.ultimoToque = prev ? prev.fecha : '';
+    if(!lead.toques) lead.inicioSeguimiento = '';
+    lead.proximaLlamada = lead.toques ? fechaDelToque(lead, lead.toques + 1) : '';
+  }
+  scheduleSave();
+  render();
+}
+function toqueCellHtml(l){
+  const n = Number(l.toques) || 0;
+  const last = l.ultimoToque ? new Date(l.ultimoToque).toLocaleDateString('es-US',{day:'numeric',month:'short'}) : '';
+  const dias = l.ultimoToque ? Math.floor((Date.now() - new Date(l.ultimoToque).getTime())/86400000) : null;
+  const tarde = dias !== null && dias > 2 && n < TOQUES_MAX;
+  return `<div class="toque-cell">
+    <div class="toque-row">
+      <span class="toque-num ${n>=TOQUES_MAX?'fin':''}" title="Toques hechos de ${TOQUES_MAX}">${n}/${TOQUES_MAX}</span>
+      <button class="toque-btn" data-action="toque-mas" title="Anotar un toque (pone sola la fecha del siguiente)">+1</button>
+      ${n ? '<button class="toque-btn" data-action="toque-menos" title="Quitar el último toque">−</button>' : ''}
+    </div>
+    ${last ? `<span class="toque-last" style="${tarde?'color:var(--red);':''}" title="${tarde?'Más de 2 días sin tocarlo':''}">último: ${last}${tarde?' ⚠':''}</span>` : ''}
+  </div>`;
+}
+
 function estadoOptions(current){
   return ESTADOS.map(e => `<option value="${e.key}" ${e.key===current?'selected':''}>${e.label}</option>`).join('');
 }
@@ -1302,6 +1395,7 @@ function renderRows(){
       <td>${usaCellHtml(l)}</td>
       <td><select class="estado-select" style="${estadoStyle(l.estado)}" data-field="estado">${estadoOptions(l.estado)}</select></td>
       <td><input autocomplete="off" class="tags-input" data-field="tags" placeholder="grupo A, oeste mañana..." value="${escapeHtml((l.tags||[]).join(', '))}"></td>
+      <td>${toqueCellHtml(l)}</td>
       <td>
         <div class="call-cell">
           <span class="dot ${status}" title="${status==='overdue'?'Vencida':status==='today'?'Hoy':status==='future'?'Programada':'Sin fecha'}"></span>
@@ -1355,6 +1449,10 @@ function renderRows(){
       if(ok) deleteLead(id);
     });
     tr.querySelector('[data-action="hist"]').addEventListener('click', ()=> openModal(id));
+    const tPlus = tr.querySelector('[data-action="toque-mas"]');
+    if(tPlus) tPlus.addEventListener('click', ()=> marcarToque(id, +1));
+    const tMenos = tr.querySelector('[data-action="toque-menos"]');
+    if(tMenos) tMenos.addEventListener('click', ()=> marcarToque(id, -1));
     const copyBtn = tr.querySelector('[data-action="copy-tel"]');
     if(copyBtn){
       copyBtn.addEventListener('click', async ()=>{
@@ -1399,7 +1497,7 @@ function renderKanban(){
               </div>
             </div>
             ${leadUSA(l) ? `<span class="usa-chip" title="${escapeHtml(US_STATES[leadUSA(l)].n)}">${leadUSA(l)} · ${leadLocalTime(l)}</span>` : ''}${(l.tags||[]).map(t=>`<span class="tag-chip">${escapeHtml(t)}</span>`).join('')}
-            <div class="kcard-call"><span class="dot ${status}"></span>${l.proximaLlamada ? formatDisplay(l.proximaLlamada) : 'Sin llamada agendada'}</div>
+            <div class="kcard-call"><span class="dot ${status}"></span>${l.proximaLlamada ? formatDisplay(l.proximaLlamada) : 'Sin llamada agendada'}${Number(l.toques) ? ` · ${Number(l.toques)}/${TOQUES_MAX} toques` : ''}</div>
           </div>`;
         }).join('')}
       </div>
@@ -1649,12 +1747,12 @@ function csvEscape(val){
 }
 
 function exportCSV(){
-  const rows = [['Nombre','Teléfono','Campaña','Estado (EE. UU.)','Etapa','Etiquetas','Próxima llamada','Llamadas registradas','Última nota']];
+  const rows = [['Nombre','Teléfono','Campaña','Estado (EE. UU.)','Etapa','Etiquetas','Toques','Último toque','Próxima llamada','Llamadas registradas','Última nota']];
   visibleLeads().forEach(l=>{
     const sorted = (l.llamadas||[]).slice().sort((a,b)=> new Date(b.fecha)-new Date(a.fecha));
     const last = sorted[0] ? `${formatDisplay(sorted[0].fecha)} - ${sorted[0].nota||''}` : '';
     rows.push([
-      l.nombre||'', l.telefono||'', l.campana||'', leadUSA(l), estadoLabel(l.estado), (l.tags||[]).join('; '),
+      l.nombre||'', l.telefono||'', l.campana||'', leadUSA(l), estadoLabel(l.estado), (l.tags||[]).join('; '), String(Number(l.toques)||0), l.ultimoToque ? formatDisplay(l.ultimoToque) : '',
       l.proximaLlamada ? formatDisplay(l.proximaLlamada) : '', String((l.llamadas||[]).length), last
     ]);
   });
