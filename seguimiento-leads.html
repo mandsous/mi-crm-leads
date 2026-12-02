@@ -224,7 +224,7 @@
   .lead-cell{display:flex;align-items:center;gap:6px;}
   .nombre-input{width:100%;min-width:140px;border:none;background:transparent;font-size:14px;font-weight:600;color:var(--ink);padding:4px 2px;border-radius:6px;}
   .nombre-input:focus{background:var(--surface-2);outline:none;}
-  .tel-input{width:100%;border:none;background:transparent;font-family:var(--mono);font-size:12.5px;color:var(--ink-soft);padding:4px 2px;border-radius:6px;}
+  .tel-input{width:100%;min-width:150px;border:none;background:transparent;font-family:var(--mono);font-size:12.5px;color:var(--ink-soft);padding:4px 2px;border-radius:6px;}
   .tel-input:focus{background:var(--surface-2);outline:none;}
   .tel-input.dup{color:var(--red);}
   .phone-actions{display:flex;gap:5px;margin-top:4px;}
@@ -408,7 +408,7 @@
   <div class="top-row">
     <div>
       <p class="eyebrow">Meta Ads · CRM ligero</p>
-      <h1>Seguimiento de leads <span class="version-badge">v2.2</span> <span class="save-status" id="saveStatus"></span><button type="button" class="cloud-light" id="cloudLight" title="Nube: sin conectar"><span class="dot"></span><span id="cloudLightText">Nube</span></button></h1>
+      <h1>Seguimiento de leads <span class="version-badge">v2.3</span> <span class="save-status" id="saveStatus"></span><button type="button" class="cloud-light" id="cloudLight" title="Nube: sin conectar"><span class="dot"></span><span id="cloudLightText">Nube</span></button></h1>
     </div>
     <button class="btn wipe-btn" id="wipeBtn" title="Borra los leads de la pestaña que estás viendo">Vaciar pestaña</button>
   </div>
@@ -460,8 +460,8 @@
       <table>
         <thead>
           <tr>
-            <th style="width:190px;">Lead</th>
-            <th style="width:135px;">Teléfono</th>
+            <th style="width:165px;">Lead</th>
+            <th style="width:175px;">Teléfono</th>
             <th style="width:125px;">Campaña</th>
             <th style="width:110px;">Estado (EE. UU.)</th>
             <th style="width:135px;">Etapa</th>
@@ -828,6 +828,7 @@ async function loadLeads(){
     if(!Array.isArray(l.tags)) l.tags = [];
   });
   ensureEstadosForLeads(leads);
+  if(migrateTagStates()) scheduleSave();
   document.getElementById('loading').style.display = 'none';
   document.getElementById('tableWrap').style.display = 'block';
   render();
@@ -1203,6 +1204,60 @@ function renderFilters(){
   tagSel.innerHTML = t;
   tagSel.value = filterTag;
   if(tagSel.value !== filterTag){ filterTag = 'todas'; tagSel.value = 'todas'; }
+}
+
+/* Pasa al campo Estado (EE. UU.) los estados escritos en las etiquetas.
+   "Florida Grupo A" -> Estado = FL, etiqueta "Grupo A". Se puede correr las veces que sea: si ya no hay estados en las etiquetas, no hace nada. */
+const STATE_ALIASES = (()=>{
+  const extra = { NY:['new york'], NJ:['new jersey'], NM:['new mexico'], NH:['new hampshire'], NC:['north carolina'], SC:['south carolina'],
+    ND:['north dakota'], SD:['south dakota'], WV:['west virginia'], PA:['pennsylvania'], LA:['louisiana'], MO:['missouri'],
+    MS:['mississippi'], HI:['hawaii'], OR:['oregon'], MI:['michigan'], DC:['washington dc','washington d c','district of columbia','dc'], PR:['pr'] };
+  const norm = x => x.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
+  const list = [];
+  Object.entries(US_STATES).forEach(([k,v]) => {
+    [v.n].concat(extra[k] || []).forEach(n => list.push({ st:k, words: norm(n).split(' ') }));
+  });
+  list.sort((a,b) => b.words.length - a.words.length);
+  return { list, norm };
+})();
+function splitStateFromTag(tag){
+  const toks = String(tag).split(/\s+/).filter(Boolean);
+  const ntoks = toks.map(t => STATE_ALIASES.norm(t));
+  for(let i=0;i<toks.length;i++){
+    // abreviatura en mayúsculas (FL, TX...) como palabra suelta
+    const raw = toks[i].replace(/[^A-Za-z]/g,'');
+    if(raw.length === 2 && raw === raw.toUpperCase() && US_STATES[raw] && toks[i].replace(/[,.\-·:;]/g,'') === raw){
+      return { st: raw, rest: toks.slice(0,i).concat(toks.slice(i+1)).join(' ') };
+    }
+    for(const a of STATE_ALIASES.list){
+      if(a.words.length === 1 && a.words[0].length <= 2) continue; // "dc"/"pr" solo en mayúsculas (arriba)
+      if(i + a.words.length > toks.length) continue;
+      if(a.words.every((w,j) => ntoks[i+j] === w)){
+        return { st: a.st, rest: toks.slice(0,i).concat(toks.slice(i+a.words.length)).join(' ') };
+      }
+    }
+  }
+  return null;
+}
+function migrateTagStates(){
+  let moved = 0;
+  leads.forEach(l => {
+    if(!Array.isArray(l.tags) || !l.tags.length) return;
+    const saved = (l.estadoUSA && US_STATES[l.estadoUSA]) ? l.estadoUSA : '';
+    let changed = false;
+    const newTags = [];
+    l.tags.forEach(t => {
+      const r = splitStateFromTag(t);
+      if(r && (!saved || saved === r.st) && (!l.estadoUSA || l.estadoUSA === r.st)){
+        l.estadoUSA = r.st; changed = true;
+        const rest = r.rest.replace(/^[\s,.\-·:;/]+|[\s,.\-·:;/]+$/g,'').trim();
+        if(rest) newTags.push(rest);
+      }else newTags.push(t);
+    });
+    if(changed){ l.tags = newTags.filter((t,i,arr) => arr.findIndex(x => x.toLowerCase() === t.toLowerCase()) === i); moved++; }
+  });
+  if(moved) setTimeout(()=>{ try{ showToast(`${moved} lead${moved===1?'':'s'}: el estado pasó de la etiqueta a "Estado (EE. UU.)"`); }catch(e){} }, 400);
+  return moved;
 }
 
 function estadoOptions(current){
@@ -2001,6 +2056,7 @@ async function cloudPull(){
   }
   leads.forEach(l => { if(!Array.isArray(l.llamadas)) l.llamadas = []; if(!Array.isArray(l.tags)) l.tags = []; if(!l.pestana) l.pestana = 'embarazo'; });
   ensureEstadosForLeads(leads);
+  migrateTagStates();
   try{ localStorage.setItem('cloud-user', cloudUser.id); }catch(e){}
   if(estadosChanged || cloudEstados.length !== customEstados.length) storageSet('custom-estados', JSON.stringify(customEstados));
   await storageSet('leads-data', JSON.stringify(leads));
