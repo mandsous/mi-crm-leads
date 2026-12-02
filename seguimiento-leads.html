@@ -317,11 +317,11 @@
 
   .hist-btn{
     border:1px solid var(--line-strong);background:var(--surface);border-radius:8px;padding:6px 10px;font-size:12.5px;
-    color:var(--ink-soft);cursor:pointer;text-align:left;width:100%;max-width:150px;font-family:var(--sans);
+    color:var(--ink-soft);cursor:pointer;text-align:left;width:100%;max-width:100%;font-family:var(--sans);
   }
   .hist-btn:hover{border-color:var(--accent);color:var(--accent);}
   .hist-btn .count{font-weight:650;color:var(--ink);}
-  .hist-btn .last{display:block;margin-top:2px;color:var(--ink-mute);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .hist-btn .last{display:block;width:0;min-width:100%;margin-top:2px;color:var(--ink-mute);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 
   .del-btn{border:none;background:transparent;color:var(--ink-mute);cursor:pointer;width:28px;height:28px;border-radius:6px;font-size:15px;}
   .del-btn:hover{background:var(--red-bg);color:var(--red);}
@@ -418,7 +418,7 @@
   <div class="top-row">
     <div>
       <p class="eyebrow">Meta Ads · CRM ligero</p>
-      <h1>Seguimiento de leads <span class="version-badge">v2.6</span> <span class="save-status" id="saveStatus"></span><button type="button" class="cloud-light" id="cloudLight" title="Nube: sin conectar"><span class="dot"></span><span id="cloudLightText">Nube</span></button></h1>
+      <h1>Seguimiento de leads <span class="version-badge">v2.7</span> <span class="save-status" id="saveStatus"></span><button type="button" class="cloud-light" id="cloudLight" title="Nube: sin conectar"><span class="dot"></span><span id="cloudLightText">Nube</span></button></h1>
     </div>
     <button class="btn wipe-btn" id="wipeBtn" title="Borra los leads de la pestaña que estás viendo">Vaciar pestaña</button>
   </div>
@@ -478,7 +478,7 @@
             <th style="width:120px;">Etiquetas (grupos)</th>
             <th style="width:100px;">Toques</th>
             <th style="width:205px;">Próxima llamada</th>
-            <th>Historial de llamadas</th>
+            <th style="width:190px;">Historial de llamadas</th>
             <th style="width:40px;"></th>
           </tr>
         </thead>
