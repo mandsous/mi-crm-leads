@@ -205,7 +205,7 @@
   .kpi .num{font-family:var(--mono);font-size:18px;font-weight:650;color:var(--accent);}
   .kpi .lbl{font-size:11.5px;color:var(--ink-mute);margin-top:2px;}
 
-  .board{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden;}
+  .board{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow-x:auto;}
   table{width:100%;border-collapse:collapse;}
   thead th{
     text-align:left;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-mute);
@@ -214,6 +214,9 @@
   tbody tr{border-bottom:1px solid var(--line);position:relative;}
   tbody tr:last-child{border-bottom:none;}
   tbody tr td{padding:10px 12px;vertical-align:top;}
+  /* La X de eliminar siempre visible a la derecha, aunque la tabla no quepa */
+  #tableWrap thead th:last-child, #tableWrap tbody td:last-child{position:sticky;right:0;z-index:2;background:var(--surface);box-shadow:-6px 0 8px -6px rgba(0,0,0,.35);}
+  #tableWrap thead th:last-child{background:var(--surface-2);}
   tbody tr.stripe-nuevo td:first-child{box-shadow:inset 3px 0 0 var(--blue);}
   tbody tr.stripe-contactado td:first-child{box-shadow:inset 3px 0 0 var(--amber);}
   tbody tr.stripe-interesado td:first-child{box-shadow:inset 3px 0 0 var(--teal);}
@@ -298,7 +301,7 @@
   .dot.none{background:var(--line-strong);}
   input[type=datetime-local]{
     border:none;background:transparent;font-family:var(--mono);font-size:12.5px;color:var(--ink);
-    padding:4px 6px 4px 2px;border-radius:6px;width:210px;
+    padding:4px 6px 4px 2px;border-radius:6px;width:180px;
   }
   input[type=datetime-local]::-webkit-calendar-picker-indicator{
     margin-left:6px;padding:2px;
@@ -408,7 +411,7 @@
   <div class="top-row">
     <div>
       <p class="eyebrow">Meta Ads · CRM ligero</p>
-      <h1>Seguimiento de leads <span class="version-badge">v2.3</span> <span class="save-status" id="saveStatus"></span><button type="button" class="cloud-light" id="cloudLight" title="Nube: sin conectar"><span class="dot"></span><span id="cloudLightText">Nube</span></button></h1>
+      <h1>Seguimiento de leads <span class="version-badge">v2.4</span> <span class="save-status" id="saveStatus"></span><button type="button" class="cloud-light" id="cloudLight" title="Nube: sin conectar"><span class="dot"></span><span id="cloudLightText">Nube</span></button></h1>
     </div>
     <button class="btn wipe-btn" id="wipeBtn" title="Borra los leads de la pestaña que estás viendo">Vaciar pestaña</button>
   </div>
@@ -465,8 +468,8 @@
             <th style="width:125px;">Campaña</th>
             <th style="width:110px;">Estado (EE. UU.)</th>
             <th style="width:135px;">Etapa</th>
-            <th style="width:200px;">Etiquetas (grupos)</th>
-            <th style="width:230px;">Próxima llamada</th>
+            <th style="width:150px;">Etiquetas (grupos)</th>
+            <th style="width:200px;">Próxima llamada</th>
             <th>Historial de llamadas</th>
             <th style="width:40px;"></th>
           </tr>
